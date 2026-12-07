@@ -225,11 +225,10 @@ object ExtraAudioSources {
 
     private fun decryptSaavnUrl(encrypted: String): String? =
         runCatching {
-            // codeql[java/weak-cryptographic-algorithm]: JioSaavn encrypts its media URLs with DES; the
-            // service's protocol requires DES to recover the stream URL. Only a server-provided
-            // public URL is decrypted here — no user data and no secret is protected by it.
-            val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding") // codeql[java/weak-cryptographic-algorithm]
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(SAAVN_MEDIA_KEY.toByteArray(), "DES")) // codeql[java/weak-cryptographic-algorithm]
+            // codeql[java/weak-cryptographic-algorithm]: JioSaavn encrypts its media URLs with DES; the service's protocol requires DES to recover the stream URL. Only a server-provided public URL is decrypted here, no user data and no secret is protected by it.
+            val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
+            // codeql[java/weak-cryptographic-algorithm]: same protocol requirement as above.
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(SAAVN_MEDIA_KEY.toByteArray(), "DES"))
             val rawBytes = Base64.decode(encrypted.trim(), Base64.DEFAULT)
             String(cipher.doFinal(rawBytes), Charsets.UTF_8).trim()
         }.getOrNull()?.takeIf { it.startsWith("http") }
