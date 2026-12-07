@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import com.epsilonmusic.app.utils.PlayerClient
+import java.io.IOException
 import java.io.InterruptedIOException
 import timber.log.Timber
 
@@ -144,8 +145,16 @@ class ChunkedDataSource(
             }
             chunkRemaining = 0L
         }
-        return C.RESULT_END_OF_INPUT
+        // Ranges kept coming back empty with bytes still owed: that is a truncated stream, not the
+        // end of it. Reporting END_OF_INPUT here would let a cut-off download be saved as complete,
+        // and made playback silently skip to the next song after the first range (~1 minute).
+        throw StreamTruncatedException(
+            "Stream ended early: $bytesRemaining bytes missing after $MAX_EMPTY_RANGES empty ranges"
+        )
     }
+
+    /** The stream kept returning empty ranges while bytes were still owed. */
+    class StreamTruncatedException(message: String) : IOException(message)
 
     private fun closeChunk() {
         if (chunkOpen) {

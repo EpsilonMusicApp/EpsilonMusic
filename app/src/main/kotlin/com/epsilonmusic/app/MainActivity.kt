@@ -347,7 +347,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (dataStore.get(StopMusicOnTaskClearKey, false) &&
+        if (dataStore.get(StopMusicOnTaskClearKey, true) &&
             playerConnection?.isPlaying?.value == true &&
             isFinishing
         ) {
@@ -451,18 +451,20 @@ class MainActivity : ComponentActivity() {
             setAppLocale(this, locale)
         }
 
-        lifecycleScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             dataStore.data
                 .map { (try { it[DisableScreenshotKey] } catch(e: Exception) { null }) ?: false }
                 .distinctUntilChanged()
-                .collectLatest {
-                    if (it) {
-                        window.setFlags(
-                            WindowManager.LayoutParams.FLAG_SECURE,
-                            WindowManager.LayoutParams.FLAG_SECURE,
-                        )
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                .collectLatest { secure ->
+                    withContext(Dispatchers.Main) {
+                        if (secure) {
+                            window.setFlags(
+                                WindowManager.LayoutParams.FLAG_SECURE,
+                                WindowManager.LayoutParams.FLAG_SECURE,
+                            )
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        }
                     }
                 }
         }
@@ -1484,7 +1486,17 @@ class MainActivity : ComponentActivity() {
                                             slideOutHorizontally { it / 8 } + fadeOut(tween(200))
                                     },
                                     modifier = Modifier
-                                        .layerBackdrop(appBackdrop)
+                                        .then(
+                                            if (
+                                                glassEffectConfig.isEnabledFor(GlassComponent.NAV_BAR) ||
+                                                    glassEffectConfig.isEnabledFor(GlassComponent.MINI_PLAYER) ||
+                                                    glassEffectConfig.isEnabledFor(GlassComponent.PLAYER)
+                                            ) {
+                                                Modifier.layerBackdrop(appBackdrop)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
                                         .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
                                 ) {
                                     navigationBuilder(

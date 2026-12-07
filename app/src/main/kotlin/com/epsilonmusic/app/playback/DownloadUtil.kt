@@ -79,7 +79,7 @@ constructor(
 
     val downloads = MutableStateFlow<Map<String, Download>>(emptyMap())
 
-    private val dataSourceFactory =
+    private val resolvingDataSourceFactory =
         ResolvingDataSource.Factory(
             ChunkingDataSourceFactory(
                 OkHttpDataSource.Factory(
@@ -215,6 +215,60 @@ constructor(
             songUrlCache["${mediaId}_${downloadQuality.name}"] = streamUrl to playbackData.streamExpiresInSeconds * 1000L
             dataSpec.withUri(streamUrl.toUri())
         }
+
+    /**
+     * Download source that forgets a stream URL the server refused. DownloadManager retries a
+     * failed download several times; without this every retry reused the same refused URL from
+     * [songUrlCache] until it expired, so the download always ended in STATE_FAILED. Dropping it
+     * makes the retry resolve a fresh URL.
+     */
+    private val dataSourceFactory: androidx.media3.datasource.DataSource.Factory =
+        androidx.media3.datasource.DataSource.Factory {
+            val upstream = resolvingDataSourceFactory.createDataSource()
+            object : androidx.media3.datasource.DataSource by upstream {
+                private var mediaId: String? = null
+
+                override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+                    mediaId = dataSpec.key
+                    return evictOnRefusal { upstream.open(dataSpec) }
+                }
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    evictOnRefusal { upstream.read(buffer, offset, length) }
+
+                private inline fun <T> evictOnRefusal(block: () -> T): T =
+                    try {
+                        block()
+                    } catch (e: java.io.IOException) {
+                        if (isRefusal(e) || isTruncation(e)) {
+                            mediaId?.let { id -> songUrlCache.keys.removeIf { it.startsWith("${id}_") } }
+                        }
+                        throw e
+                    }
+            }
+        }
+
+    private fun isTruncation(error: Throwable): Boolean {
+        var current: Throwable? = error
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        while (current != null && seen.add(current)) {
+            if (current is com.epsilonmusic.app.playback.ChunkedDataSource.StreamTruncatedException) return true
+            current = current.cause
+        }
+        return false
+    }
+
+    private fun isRefusal(error: Throwable): Boolean {
+        var current: Throwable? = error
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+        while (current != null && seen.add(current)) {
+            if (current is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                return true
+            }
+            current = current.cause
+        }
+        return false
+    }
 
     val downloadNotificationHelper =
         DownloadNotificationHelper(context, ExoDownloadService.CHANNEL_ID)

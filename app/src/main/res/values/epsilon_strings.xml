@@ -247,6 +247,8 @@
 
     <string name="auto_download_on_like">Auto download on like</string>
     <string name="auto_download_on_like_desc">Automatically download songs when you like them</string>
+    <string name="screen_off_volume_key_controls">Volume keys change tracks when screen is off</string>
+    <string name="screen_off_volume_key_controls_desc">While the screen is off, hold volume up for the next track or volume down for the previous one. A short press still changes the volume. Turn this off if you need the mute key — it is also paused automatically when a device with a mute key is connected.</string>
 
     <string name="swipe_sensitivity">Mini player swipe sensitivity</string>
     <string name="swipe_sensitivity_desc">Adjust how sensitive swipe gestures are for changing songs</string>
@@ -312,6 +314,10 @@
     <string name="crossfade_gapless_desc">Don\'t crossfade if the album is gapless</string>
     <string name="automix">Automix (Beta)</string>
     <string name="automixing">Automixing</string>
+    <string name="crossmix_style">Transition style</string>
+    <string name="crossmix_length">Transition length</string>
+    <string name="crossmix_stunts">Transition flourishes</string>
+    <string name="crossmix_stunts_desc">Allow playful transition flourishes such as tape stops and filter sweeps</string>
     <string name="automix_debug">Automix debug overlay</string>
     <string name="automix_debug_desc">Show live beat analysis and transition plan on the player</string>
     <string name="automix_desc">Beat-matched transitions: align downbeats and tempo of songs during the crossfade</string>
@@ -745,6 +751,7 @@
     <string name="ai_provider_openrouter_help">Visit openrouter.ai for free and paid models</string>
     <string name="ai_provider_mistral_help">Visit console.mistral.ai/api-keys</string>
     <string name="ai_provider_openai_help">Visit platform.openai.com/api-keys</string>
+    <string name="ai_provider_aimlapi_help">Visit aimlapi.com/app/keys for API keys</string>
     <string name="ai_provider_claude_help">Visit console.anthropic.com/settings/keys</string>
     <string name="ai_provider_gemini_help">Visit aistudio.google.com/apikey</string>
     <string name="ai_provider_perplexity_help">Visit perplexity.ai/settings/api</string>
@@ -1027,6 +1034,8 @@
     <string name="choose_something_below">Choose something below</string>
 
     <string name="download_quality_title">Download Quality</string>
+    <string name="monochrome_source">Monochrome (Lossless FLAC)</string>
+    <string name="monochrome_source_desc">Use Monochrome as a fallback audio source when YouTube Music fails, with lossless FLAC audio</string>
     <string name="enable_lossless_audio">Enable Lossless Audio</string>
     <string name="lossless_audio_warning">Lossless audio requires a fast connection. It may consume more data and battery. Continue?</string>
     <string name="audio_loudness_preset">Loudness Preset</string>

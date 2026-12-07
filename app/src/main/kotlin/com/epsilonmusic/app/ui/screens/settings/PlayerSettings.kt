@@ -51,6 +51,12 @@ import com.epsilonmusic.app.constants.AutomixDebugOverlayKey
 import com.epsilonmusic.app.constants.CrossfadeDurationKey
 import com.epsilonmusic.app.constants.CrossfadeEnabledKey
 import com.epsilonmusic.app.constants.CrossfadeGaplessKey
+import com.epsilonmusic.app.constants.CrossmixLengthKey
+import com.epsilonmusic.app.constants.CrossmixStuntsKey
+import com.epsilonmusic.app.constants.CrossmixStyleKey
+import com.epsilonmusic.app.constants.MonochromeSourceEnabledKey
+import com.epsilonmusic.app.playback.smart.CrossmixLength
+import com.epsilonmusic.app.playback.smart.CrossmixStyle
 import com.epsilonmusic.app.constants.AutoLoadMoreKey
 import com.epsilonmusic.app.constants.AutoSkipNextOnErrorKey
 import com.epsilonmusic.app.constants.DisableLoadMoreWhenRepeatAllKey
@@ -64,6 +70,7 @@ import com.epsilonmusic.app.constants.PreventDuplicateTracksInQueueKey
 import com.epsilonmusic.app.constants.RememberShuffleAndRepeatKey
 import com.epsilonmusic.app.constants.ResumeOnBluetoothConnectKey
 import com.epsilonmusic.app.constants.AutoplayOnAutomotiveConnectKey
+import com.epsilonmusic.app.constants.ScreenOffVolumeKeyControlsKey
 import com.epsilonmusic.app.constants.SeekExtraSeconds
 import com.epsilonmusic.app.constants.ShufflePlaylistFirstKey
 import com.epsilonmusic.app.constants.SimilarContent
@@ -132,6 +139,26 @@ highlightKey: String? = null) {
         CrossfadeGaplessKey,
         defaultValue = true
     )
+    val (crossmixStyleName, onCrossmixStyleChange) = rememberPreference(
+        CrossmixStyleKey,
+        defaultValue = CrossmixStyle.AUTO.name
+    )
+    val (crossmixLengthName, onCrossmixLengthChange) = rememberPreference(
+        CrossmixLengthKey,
+        defaultValue = CrossmixLength.MEDIUM.name
+    )
+    val (crossmixStunts, onCrossmixStuntsChange) = rememberPreference(
+        CrossmixStuntsKey,
+        defaultValue = true
+    )
+    val crossmixStyle =
+        runCatching { CrossmixStyle.valueOf(crossmixStyleName) }.getOrDefault(CrossmixStyle.AUTO)
+    val crossmixLength =
+        runCatching { CrossmixLength.valueOf(crossmixLengthName) }.getOrDefault(CrossmixLength.MEDIUM)
+    val (monochromeSourceEnabled, onMonochromeSourceEnabledChange) = rememberPreference(
+        MonochromeSourceEnabledKey,
+        defaultValue = false
+    )
     val (persistentQueue, onPersistentQueueChange) = rememberPreference(
         PersistentQueueKey,
         defaultValue = true
@@ -153,6 +180,8 @@ highlightKey: String? = null) {
         defaultValue = AudioLoudnessPreset.NORMAL
     )
     var showLoudnessPresetDialog by remember { mutableStateOf(false) }
+    var showCrossmixStyleDialog by remember { mutableStateOf(false) }
+    var showCrossmixLengthDialog by remember { mutableStateOf(false) }
 
     val (audioOffload, onAudioOffloadChange) = rememberPreference(
         key = AudioOffload,
@@ -244,12 +273,17 @@ highlightKey: String? = null) {
     )
     val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) = rememberPreference(
         StopMusicOnTaskClearKey,
-        // Keep in sync with MainActivity.kt — default is disabled
-        defaultValue = false
+        // Keep in sync with MainActivity.kt — default is enabled so music stops
+        // when the app is removed from recents unless the user opts out
+        defaultValue = true
     )
     val (pauseOnMute, onPauseOnMuteChange) = rememberPreference(
         PauseOnMute,
         defaultValue = false
+    )
+    val (screenOffVolumeKeyControls, onScreenOffVolumeKeyControlsChange) = rememberPreference(
+        ScreenOffVolumeKeyControlsKey,
+        defaultValue = true
     )
     val (resumeOnBluetoothConnect, onResumeOnBluetoothConnectChange) = rememberPreference(
         ResumeOnBluetoothConnectKey,
@@ -306,6 +340,34 @@ highlightKey: String? = null) {
                     AudioLoudnessPreset.AGGRESSIVE -> stringResource(R.string.loudness_preset_aggressive)
                 }
             },
+        )
+    }
+
+    if (showCrossmixStyleDialog) {
+        EnumDialog(
+            onDismiss = { showCrossmixStyleDialog = false },
+            onSelect = {
+                onCrossmixStyleChange(it.name)
+                showCrossmixStyleDialog = false
+            },
+            title = stringResource(R.string.crossmix_style),
+            current = crossmixStyle,
+            values = CrossmixStyle.entries.toList(),
+            valueText = { "${it.title} — ${it.subtitle}" },
+        )
+    }
+
+    if (showCrossmixLengthDialog) {
+        EnumDialog(
+            onDismiss = { showCrossmixLengthDialog = false },
+            onSelect = {
+                onCrossmixLengthChange(it.name)
+                showCrossmixLengthDialog = false
+            },
+            title = stringResource(R.string.crossmix_length),
+            current = crossmixLength,
+            values = CrossmixLength.entries.toList(),
+            valueText = { "${it.label} (${it.defaultSeconds.toInt()}s base)" },
         )
     }
 
@@ -527,6 +589,29 @@ highlightKey: String? = null) {
                 ))
 
                 add(Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.monochrome_source)),
+                    icon = painterResource(R.drawable.music_note),
+                    title = { Text(stringResource(R.string.monochrome_source)) },
+                    description = { Text(stringResource(R.string.monochrome_source_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = monochromeSourceEnabled,
+                            onCheckedChange = onMonochromeSourceEnabledChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (monochromeSourceEnabled) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onMonochromeSourceEnabledChange(!monochromeSourceEnabled) }
+                ))
+
+                add(Material3SettingsItem(
     isHighlighted = false,
                     icon = painterResource(R.drawable.tune),
                     title = { Text("Playback Engine") },
@@ -650,6 +735,42 @@ highlightKey: String? = null) {
                             onAutomixCrossfadeChange(newValue)
                             onCrossfadeEnabledChange(newValue)
                         }
+                    ))
+                    add(Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.crossmix_style)),
+                        icon = painterResource(R.drawable.graphic_eq),
+                        title = { Text(stringResource(R.string.crossmix_style)) },
+                        description = { Text("${crossmixStyle.title} — ${crossmixStyle.subtitle}") },
+                        onClick = { showCrossmixStyleDialog = true }
+                    ))
+                    add(Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.crossmix_length)),
+                        icon = painterResource(R.drawable.timer),
+                        title = { Text(stringResource(R.string.crossmix_length)) },
+                        description = { Text("${crossmixLength.label} (${crossmixLength.defaultSeconds.toInt()}s base)") },
+                        onClick = { showCrossmixLengthDialog = true }
+                    ))
+                    add(Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.crossmix_stunts)),
+                        icon = painterResource(R.drawable.sparks),
+                        title = { Text(stringResource(R.string.crossmix_stunts)) },
+                        description = { Text(stringResource(R.string.crossmix_stunts_desc)) },
+                        trailingContent = {
+                            Switch(
+                                checked = crossmixStunts,
+                                onCheckedChange = onCrossmixStuntsChange,
+                                thumbContent = {
+                                    Icon(
+                                        painter = painterResource(
+                                            id = if (crossmixStunts) R.drawable.check else R.drawable.close
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                                    )
+                                }
+                            )
+                        },
+                        onClick = { onCrossmixStuntsChange(!crossmixStunts) }
                     ))
                     if (automixCrossfade) {
                         add(Material3SettingsItem(
@@ -1228,6 +1349,28 @@ highlightKey: String? = null) {
                         )
                     },
                     onClick = { onPauseOnMuteChange(!pauseOnMute) }
+                ),
+                Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.screen_off_volume_key_controls)),
+                    icon = painterResource(R.drawable.volume_up),
+                    title = { Text(stringResource(R.string.screen_off_volume_key_controls)) },
+                    description = { Text(stringResource(R.string.screen_off_volume_key_controls_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = screenOffVolumeKeyControls,
+                            onCheckedChange = onScreenOffVolumeKeyControlsChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (screenOffVolumeKeyControls) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onScreenOffVolumeKeyControlsChange(!screenOffVolumeKeyControls) }
                 ),
                 Material3SettingsItem(
     isHighlighted = (highlightKey == stringResource(R.string.resume_on_bluetooth_connect)),

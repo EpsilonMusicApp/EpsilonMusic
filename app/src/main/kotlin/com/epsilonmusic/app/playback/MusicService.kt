@@ -84,6 +84,8 @@ import com.epsilonmusic.app.constants.AutomixCrossfadeKey
 import com.epsilonmusic.app.constants.CrossfadeDurationKey
 import com.epsilonmusic.app.constants.CrossfadeEnabledKey
 import com.epsilonmusic.app.constants.CrossfadeGaplessKey
+import com.epsilonmusic.app.constants.CrossmixLengthKey
+import com.epsilonmusic.app.constants.MonochromeSourceEnabledKey
 import com.epsilonmusic.app.constants.DisableLoadMoreWhenRepeatAllKey
 import android.os.Handler
 import android.os.Looper
@@ -117,6 +119,7 @@ import com.epsilonmusic.app.constants.ResumeOnBluetoothConnectKey
 import com.epsilonmusic.app.constants.ScrobbleDelayPercentKey
 import com.epsilonmusic.app.constants.ScrobbleDelaySecondsKey
 import com.epsilonmusic.app.constants.ScrobbleMinSongDurationKey
+import com.epsilonmusic.app.constants.ScreenOffVolumeKeyControlsKey
 import com.epsilonmusic.app.constants.ShowLyricsKey
 import com.epsilonmusic.app.constants.ShuffleModeKey
 import com.epsilonmusic.app.constants.ShufflePlaylistFirstKey
@@ -134,6 +137,7 @@ import okhttp3.Dns
 import java.net.InetAddress
 import java.net.Inet4Address
 import java.net.Inet6Address
+import com.epsilonmusic.app.data.sources.extra.ExtraAudioSources
 import com.epsilonmusic.app.db.MusicDatabase
 import com.epsilonmusic.app.db.entities.Event
 import com.epsilonmusic.app.db.entities.FormatEntity
@@ -174,6 +178,8 @@ import com.epsilonmusic.app.playback.queues.Queue
 import com.epsilonmusic.app.playback.queues.YouTubeQueue
 import com.epsilonmusic.app.playback.queues.filterExplicit
 import com.epsilonmusic.app.playback.queues.filterVideoSongs
+import com.epsilonmusic.app.playback.smart.CrossmixLength
+import com.epsilonmusic.app.playback.smart.CrossmixPlanner
 import com.epsilonmusic.app.utils.CoilBitmapLoader
 import com.epsilonmusic.app.ui.screens.settings.DiscordPresenceManager
 import com.epsilonmusic.app.utils.NetworkConnectivityObserver
@@ -477,6 +483,7 @@ class MusicService :
 
     private lateinit var mediaSession: MediaLibrarySession
     private val sessionLyricInfo = SessionLyricInfo()
+    private var screenOffVolumeKeyController: ScreenOffVolumeKeyController? = null
 
     
     private val playerInitialized = MutableStateFlow(false)
@@ -655,11 +662,44 @@ class MusicService :
      * Lossless and YouTube bytes of one song must not mix: cached YouTube bytes kept playing in
      * place of the lossless stream, and a mix of both cannot be decoded. The cache records which
      * source its bytes came from, and they are dropped when the song now plays from the other.
-     * Entries older than the record are judged by the format saved for the song.
+     * Entries older than the record are judged by the format saved for the song. YouTube bytes are
+     * also tagged with the quality tier they were fetched at, so a changed quality setting does
+     * not keep replaying the old bitrate.
      */
-    private fun claimPlayerCache(mediaId: String, fromAddon: Boolean, savedCodec: String?) {
+    private fun claimPlayerCache(
+        mediaId: String,
+        fromAddon: Boolean,
+        savedCodec: String?,
+        quality: com.epsilonmusic.app.constants.AudioQuality? = null,
+    ) {
         val wanted = if (fromAddon) CACHE_SOURCE_ADDON else CACHE_SOURCE_YOUTUBE
         runCatching {
+            val tier = if (!fromAddon) quality?.name else null
+            val recordedTier =
+                if (tier != null) {
+                    playerCache.getContentMetadata(mediaId).get(CACHE_QUALITY_KEY, null as String?)
+                } else {
+                    null
+                }
+            if (
+                tier != null &&
+                    isYoutubeCacheStale(recordedTier, tier) &&
+                    playerCache.getCachedSpans(mediaId).isNotEmpty()
+            ) {
+                Timber.tag(TAG).i("Dropping $recordedTier cache of $mediaId: quality is now $tier")
+                playerCache.removeResource(mediaId)
+            }
+            // Bytes cached before the tier was recorded stay untagged: their tier is unknown, so
+            // the record must not claim the requested one for them. This runs after the source
+            // check, which can empty the cache, so bytes fetched next are tagged.
+            fun recordTier() {
+                if (tier != null && (recordedTier != null || playerCache.getCachedSpans(mediaId).isEmpty())) {
+                    playerCache.applyContentMetadataMutations(
+                        mediaId,
+                        androidx.media3.datasource.cache.ContentMetadataMutations().set(CACHE_QUALITY_KEY, tier),
+                    )
+                }
+            }
             val recorded =
                 playerCache.getContentMetadata(mediaId).get(CACHE_SOURCE_KEY, null as String?)
             val cached = playerCache.getCachedSpans(mediaId).isNotEmpty()
@@ -675,6 +715,7 @@ class MusicService :
                 Timber.tag(TAG).i("Dropping cached head of $mediaId: its length is unknown")
                 playerCache.removeResource(mediaId)
             } else if (recorded == wanted) {
+                recordTier()
                 return
             }
             val previous =
@@ -691,6 +732,7 @@ class MusicService :
                 mediaId,
                 androidx.media3.datasource.cache.ContentMetadataMutations().set(CACHE_SOURCE_KEY, wanted),
             )
+            recordTier()
         }.onFailure { Timber.tag(TAG).w(it, "Could not mark the cache source of $mediaId") }
     }
 
@@ -710,6 +752,10 @@ class MusicService :
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    screenOffVolumeKeyController?.update(
+                        playWhenReady = player.playWhenReady,
+                        playbackState = player.playbackState,
+                    )
                     if (!player.isPlaying) {
                         scope.launch(Dispatchers.IO) {
                             DiscordPresenceManager.stop()
@@ -717,6 +763,10 @@ class MusicService :
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    screenOffVolumeKeyController?.update(
+                        playWhenReady = player.playWhenReady,
+                        playbackState = player.playbackState,
+                    )
                     if (player.isPlaying) {
                         scope.launch {
                             currentSong.value?.let { song ->
@@ -763,6 +813,7 @@ class MusicService :
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        instanceRef = java.lang.ref.WeakReference(this)
 
         
         // Workaround for ForegroundServiceStartNotAllowedException
@@ -853,6 +904,26 @@ class MusicService :
                     ),
                 ).setBitmapLoader(sessionBitmapLoader)
                 .build()
+        screenOffVolumeKeyController =
+            ScreenOffVolumeKeyController(
+                context = this,
+                audioManager = audioManager,
+                isPlaybackRequested = { player.playWhenReady },
+                onPlayRequested = { player.play() },
+                onPauseRequested = { player.pause() },
+                onNextTrack = { player.seekToNext() },
+                onPreviousTrack = { player.seekToPrevious() },
+                onLongPressPreviousTrack = { player.seekToPreviousMediaItem() },
+                onFastForwardRequested = { player.seekForward() },
+                onRewindRequested = { player.seekBack() },
+                onStopRequested = { player.stop() },
+            )
+        scope.launch {
+            dataStore.data
+                .map { it[ScreenOffVolumeKeyControlsKey] ?: true }
+                .distinctUntilChanged()
+                .collect { screenOffVolumeKeyController?.setUserEnabled(it) }
+        }
         player.repeatMode = dataStore.get(RepeatModeKey, REPEAT_MODE_OFF)
 
         
@@ -1177,9 +1248,13 @@ class MusicService :
 
         combine(
             dataStore.data.map { prefs ->
+                val baseDuration = prefs[CrossfadeDurationKey] ?: 5f
+                val lengthName = prefs[CrossmixLengthKey] ?: CrossmixLength.MEDIUM.name
+                val length =
+                    runCatching { CrossmixLength.valueOf(lengthName) }.getOrDefault(CrossmixLength.MEDIUM)
                 Triple(
                     prefs[CrossfadeEnabledKey] ?: false,
-                    prefs[CrossfadeDurationKey] ?: 5f,
+                    CrossmixPlanner.effectiveDurationMs(baseDuration, length) / 1000f,
                     prefs[CrossfadeGaplessKey] ?: true
                 )
             },
@@ -2659,6 +2734,11 @@ class MusicService :
         player: Player,
         events: Player.Events,
     ) {
+        screenOffVolumeKeyController?.update(
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
+            refreshPriority = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION),
+        )
         if (events.containsAny(
                 Player.EVENT_PLAYBACK_STATE_CHANGED,
                 Player.EVENT_PLAY_WHEN_READY_CHANGED,
@@ -3111,8 +3191,7 @@ class MusicService :
     private fun performAggressiveCacheClear(mediaId: String) {
         Timber.tag(TAG).d("Performing aggressive cache clear for $mediaId")
 
-        
-        songUrlCache.remove("${mediaId}_${audioQuality.name}")
+        invalidateSongUrls(mediaId)
 
         
         try {
@@ -3132,6 +3211,11 @@ class MusicService :
     }
 
     
+    /** Drops every cached stream URL of [mediaId], whatever quality it was cached under. */
+    private fun invalidateSongUrls(mediaId: String) {
+        songUrlCache.keys.filter { it.startsWith("${mediaId}_") }.forEach { songUrlCache.remove(it) }
+    }
+
     private fun hasExceededRetryLimit(mediaId: String): Boolean {
         val currentRetries = currentMediaIdRetryCount[mediaId] ?: 0
         return currentRetries >= MAX_RETRY_PER_SONG
@@ -3295,8 +3379,7 @@ class MusicService :
 
         incrementRetryCount(mediaId)
 
-        
-        songUrlCache.remove("${mediaId}_${audioQuality.name}")
+        invalidateSongUrls(mediaId)
         Timber.tag(TAG).d("Cleared cached URL for $mediaId")
 
         
@@ -3889,6 +3972,40 @@ class MusicService :
                     )
                 }
             }.getOrElse { throwable ->
+                // If YouTube Music failed to resolve a stream, fall back to the enabled
+                // built-in extra source (Monochrome) before giving up.
+                val extra = runBlocking(Dispatchers.IO) {
+                    val dbSong = database.song(mediaId).firstOrNull()
+                    val knownArtist = dbSong?.artists?.joinToString { it.name }?.replace(" - Topic", "")
+                    val knownTitle = dbSong?.song?.title
+                    ExtraAudioSources.resolveStream(
+                        title = knownTitle.orEmpty(),
+                        artist = knownArtist.orEmpty(),
+                        enableMonochrome = dataStore.get(MonochromeSourceEnabledKey, false),
+                    )
+                }
+                if (extra != null) {
+                    val stream = ResolvedStream(
+                        url = extra.url,
+                        expiresAtMs = System.currentTimeMillis() + 60 * 60 * 1000L,
+                        headers = com.epsilonmusic.app.utils.PlayerClient.forStreamUrl(extra.url).mediaHeaders(),
+                        isFromExtension = false,
+                    )
+                    if (
+                        !cacheStreamIfCurrentPreferredAddonGeneration(
+                            resolutionGeneration,
+                            "${mediaId}_${lockedQuality.name}",
+                            stream
+                        )
+                    ) {
+                        throw PlaybackException(
+                            "Audio source changed while resolving the stream.",
+                            null,
+                            PlaybackException.ERROR_CODE_REMOTE_ERROR
+                        )
+                    }
+                    return@Factory stream.resolve(dataSpec.buildUpon().setKey(mediaId).build())
+                }
                 when (throwable) {
                     is PlaybackException -> throw throwable
 
@@ -3985,7 +4102,7 @@ class MusicService :
                     )
                 }
                 if (targetCacheKey == mediaId && !isFullyDownloaded) {
-                    claimPlayerCache(mediaId, isAddonStream, dbFormat?.codecs)
+                    claimPlayerCache(mediaId, isAddonStream, dbFormat?.codecs, lockedQuality)
                 }
                 return@Factory stream.resolve(dataSpec.buildUpon().setKey(targetCacheKey).build())
             }
@@ -4051,7 +4168,10 @@ class MusicService :
             }
         }
 
-        if (playbackStats.totalPlayTimeMs >= historyDurationMs) {
+        if (playbackStats.totalPlayTimeMs >= historyDurationMs &&
+            !dataStore.get(PauseListenHistoryKey, false) &&
+            !YouTube.cookie.isNullOrEmpty()
+        ) {
             CoroutineScope(Dispatchers.IO).launch {
                 val playbackUrl = database.format(mediaItem.mediaId).first()?.playbackUrl
                     ?: YTPlayerUtils.playerResponseForMetadata(mediaItem.mediaId, null)
@@ -4154,6 +4274,7 @@ class MusicService :
 
     override fun onDestroy() {
         isRunning = false
+        instanceRef = null
         releasePrebuffered()
 
         try {
@@ -4178,6 +4299,8 @@ class MusicService :
         } finally {
             fadingLoudnessEnhancer = null
         }
+        screenOffVolumeKeyController?.release()
+        screenOffVolumeKeyController = null
         mediaSession.release()
         player.removeListener(this)
         player.removeListener(sleepTimer)
@@ -5213,6 +5336,32 @@ class MusicService :
         @Volatile
         var isRunning = false
             private set
+
+        private const val CACHE_QUALITY_KEY = "epsilon-quality"
+
+        /**
+         * Cached YouTube bytes are stale when they were stored at another quality tier. Bytes cached
+         * before the tier was recorded (null) are kept, as their quality is unknown.
+         */
+        internal fun isYoutubeCacheStale(recordedTier: String?, wantedTier: String): Boolean =
+            recordedTier != null && recordedTier != wantedTier
+
+        /** The running service, held weakly so the companion can't leak it. */
+        @Volatile private var instanceRef: java.lang.ref.WeakReference<MusicService>? = null
+
+        /**
+         * True when a media button can actually start playback: the service is running and has a
+         * queue. Otherwise Media3 would start the service in the foreground and wait for playback
+         * resumption, which Epsilon deliberately never provides outside Android Auto, so no
+         * notification appears and Android raises an ANR ("did not then call
+         * Service.startForeground()"). Must be called on the main thread (the player is
+         * main-looper bound).
+         */
+        fun canHandleMediaButton(): Boolean {
+            if (!isRunning) return false
+            val service = instanceRef?.get() ?: return false
+            return runCatching { service.player.mediaItemCount > 0 }.getOrDefault(false)
+        }
     }
 
     private var preloadJob: kotlinx.coroutines.Job? = null

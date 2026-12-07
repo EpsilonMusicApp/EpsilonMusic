@@ -359,7 +359,7 @@ fun LibraryMixScreen(
                         FlowRow(
                             maxItemsInEachRow = 2,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -426,18 +426,6 @@ fun LibraryMixScreen(
                                 modifier = itemModifier
                             )
                         }
-                    }
-
-                    item(
-                        key = "playlists_header",
-                        contentType = CONTENT_TYPE_HEADER,
-                    ) {
-                        androidx.compose.material3.Text(
-                            text = "Playlists",
-                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                        )
                     }
 
                     items(
@@ -772,7 +760,7 @@ fun LibraryMixScreen(
                         FlowRow(
                             maxItemsInEachRow = 2,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -839,19 +827,6 @@ fun LibraryMixScreen(
                                 modifier = itemModifier
                             )
                         }
-                    }
-
-                    item(
-                        key = "playlists_header",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = CONTENT_TYPE_HEADER,
-                    ) {
-                        androidx.compose.material3.Text(
-                            text = "Playlists",
-                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
-                        )
                     }
 
                     items(
