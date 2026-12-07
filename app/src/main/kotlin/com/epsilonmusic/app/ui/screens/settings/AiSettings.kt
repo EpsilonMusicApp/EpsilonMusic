@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.epsilonmusic.app.LocalPlayerAwareWindowInsets
 import com.epsilonmusic.app.R
+import com.epsilonmusic.app.api.AimlApiPreset
 import com.epsilonmusic.app.constants.AiProviderKey
 import com.epsilonmusic.app.constants.DeeplApiKey
 import com.epsilonmusic.app.constants.DeeplFormalityKey
@@ -91,6 +92,7 @@ highlightKey: String? = null) {
     val aiProviders = mapOf(
         "OpenRouter" to "https://openrouter.ai/api/v1/chat/completions",
         "OpenAI" to "https://api.openai.com/v1/chat/completions",
+        AimlApiPreset.NAME to AimlApiPreset.CHAT_COMPLETIONS_URL,
         "Perplexity" to "https://api.perplexity.ai/chat/completions",
         "Claude" to "https://api.anthropic.com/v1/messages",
         "Gemini" to "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -106,6 +108,7 @@ highlightKey: String? = null) {
     val providerHelpText = mapOf(
         "OpenRouter" to stringResource(R.string.ai_provider_openrouter_help),
         "OpenAI" to stringResource(R.string.ai_provider_openai_help),
+        AimlApiPreset.NAME to stringResource(R.string.ai_provider_aimlapi_help),
         "Perplexity" to stringResource(R.string.ai_provider_perplexity_help),
         "Claude" to stringResource(R.string.ai_provider_claude_help),
         "Gemini" to stringResource(R.string.ai_provider_gemini_help),
@@ -132,6 +135,7 @@ highlightKey: String? = null) {
             "gpt-4o",
             "gpt-4-turbo"
         ),
+        AimlApiPreset.NAME to AimlApiPreset.MODELS,
         "Claude" to listOf(
             "claude-3-5-haiku-latest",
             "claude-3-5-sonnet-latest",

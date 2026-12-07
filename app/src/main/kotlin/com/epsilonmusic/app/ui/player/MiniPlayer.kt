@@ -1094,14 +1094,13 @@ private fun MiniPlayerBackgroundLayer(
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(mediaMetadata?.thumbnailUrl)
-                        .size(128, 128)
-                        .allowHardware(false)
+                        .size(64, 64)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .blur(30.dp)
+                        .blur(20.dp)
                 )
                 Box(
                     modifier = Modifier

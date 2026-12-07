@@ -86,6 +86,7 @@ internal const val PLAYER_BLUR_MULTIPLIER = 4f
 
 /** Lowest resolution fraction glass surfaces are rendered at (heavy blur hides it). */
 internal const val MIN_GLASS_RESOLUTION_SCALE = 0.33f
+internal const val MAX_GLASS_RESOLUTION_SCALE = 0.5f
 
 /** Blur radius (dp) at or above which the minimum resolution scale is safe to use. */
 internal const val FULL_QUALITY_BLUR_DP = 8f
@@ -99,7 +100,7 @@ internal const val FULL_QUALITY_BLUR_DP = 8f
  */
 fun glassResolutionScale(blurRadiusDp: Float): Float {
     val t = (blurRadiusDp / FULL_QUALITY_BLUR_DP).coerceIn(0f, 1f)
-    return 1f - t * (1f - MIN_GLASS_RESOLUTION_SCALE)
+    return MAX_GLASS_RESOLUTION_SCALE - t * (MAX_GLASS_RESOLUTION_SCALE - MIN_GLASS_RESOLUTION_SCALE)
 }
 
 /**
