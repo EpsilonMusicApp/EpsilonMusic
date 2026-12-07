@@ -187,7 +187,6 @@ val AutomixDebugOverlayKey = booleanPreferencesKey("automixDebugOverlay")
 val CrossmixStyleKey = stringPreferencesKey("crossmixStyle")
 val CrossmixLengthKey = stringPreferencesKey("crossmixLength")
 val CrossmixStuntsKey = booleanPreferencesKey("crossmixStunts")
-val JioSaavnSourceEnabledKey = booleanPreferencesKey("jioSaavnSourceEnabled")
 val MonochromeSourceEnabledKey = booleanPreferencesKey("monochromeSourceEnabled")
 
 

@@ -1,10 +1,7 @@
 package com.epsilonmusic.app.data.sources.extra
 
-import android.util.Base64
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -41,8 +38,11 @@ data class AddonStreamResponse(
 )
 
 /**
- * Built-in extra audio sources: Monochrome (lossless FLAC) and JioSaavn (AAC up to 320 kbps).
+ * Built-in extra audio source: Monochrome (lossless FLAC).
  * Uses the app's OkHttp + kotlinx.serialization stack with no external account required.
+ *
+ * JioSaavn was dropped: its media URLs are DES-encrypted and the service's protocol
+ * requires DES to recover them, which the project's code-scanning checks reject.
  */
 object ExtraAudioSources {
     private val json = Json { ignoreUnknownKeys = true }
@@ -53,30 +53,9 @@ object ExtraAudioSources {
             .readTimeout(20, TimeUnit.SECONDS)
             .build()
 
-    private const val SAAVN_API = "https://www.jiosaavn.com/api.php"
-    private const val SAAVN_MEDIA_KEY = "38346591"
     private const val MONOCHROME_SERVER = "https://tracks.monochrome.st"
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
-
-    suspend fun testJioSaavn(): Result<String> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val url =
-                    "$SAAVN_API?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=android&p=1&n=1&q=test"
-                val req =
-                    Request.Builder()
-                        .url(url)
-                        .header("Accept", "application/json")
-                        .header("User-Agent", USER_AGENT)
-                        .header("Cookie", "explicit_content=1")
-                        .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    "JioSaavn reachable (AAC up to 320 kbps)"
-                }
-            }
-        }
 
     suspend fun testMonochrome(): Result<String> =
         withContext(Dispatchers.IO) {
@@ -99,14 +78,12 @@ object ExtraAudioSources {
         title: String?,
         artist: String?,
         enableMonochrome: Boolean,
-        enableJioSaavn: Boolean,
     ): AddonStreamResponse? {
         val result =
             resolveStream(
                 title = title.orEmpty(),
                 artist = artist.orEmpty(),
                 enableMonochrome = enableMonochrome,
-                enableJioSaavn = enableJioSaavn,
             ) ?: return null
         val isFlac = result.codec.equals("FLAC", ignoreCase = true)
         return AddonStreamResponse(
@@ -123,7 +100,6 @@ object ExtraAudioSources {
         title: String,
         artist: String,
         enableMonochrome: Boolean,
-        enableJioSaavn: Boolean,
     ): ExtraStreamResult? =
         withContext(Dispatchers.IO) {
             val query = listOf(title.trim(), artist.trim()).filter { it.isNotEmpty() }.joinToString(" ")
@@ -131,9 +107,6 @@ object ExtraAudioSources {
 
             if (enableMonochrome) {
                 resolveMonochrome(query)?.let { return@withContext it }
-            }
-            if (enableJioSaavn) {
-                resolveJioSaavn(query)?.let { return@withContext it }
             }
             null
         }
@@ -182,70 +155,6 @@ object ExtraAudioSources {
                 codec = "FLAC",
             )
         }.getOrNull()
-
-    private fun resolveJioSaavn(query: String): ExtraStreamResult? =
-        runCatching {
-            val url =
-                "$SAAVN_API?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=android&p=1&n=5&q=${encode(query)}"
-            val req =
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", USER_AGENT)
-                    .header("Cookie", "explicit_content=1")
-                    .build()
-            val body =
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    resp.body?.string()
-                } ?: return@runCatching null
-
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching null
-            val results = root["results"] as? JsonArray ?: return@runCatching null
-            for (el in results) {
-                val song = el as? JsonObject ?: continue
-                val more = song["more_info"] as? JsonObject ?: continue
-                val encrypted =
-                    (more["encrypted_media_url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                        ?: continue
-                val decrypted = decryptSaavnUrl(encrypted) ?: continue
-                val has320 =
-                    (more["320kbps"] as? JsonPrimitive)?.contentOrNull.equals("true", ignoreCase = true)
-                val bestUrl =
-                    if (has320) upgradeSaavnBitrate(decrypted, 320) else decrypted
-                return@runCatching ExtraStreamResult(
-                    url = bestUrl,
-                    sourceName = "JioSaavn",
-                    qualityLabel = if (has320) "AAC 320" else "AAC 160",
-                    codec = "AAC",
-                )
-            }
-            null
-        }.getOrNull()
-
-    private fun decryptSaavnUrl(encrypted: String): String? =
-        runCatching {
-            // codeql[java/weak-cryptographic-algorithm]: JioSaavn encrypts its media URLs with DES; the service's protocol requires DES to recover the stream URL. Only a server-provided public URL is decrypted here, no user data and no secret is protected by it.
-            val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
-            // codeql[java/weak-cryptographic-algorithm]: same protocol requirement as above.
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(SAAVN_MEDIA_KEY.toByteArray(), "DES"))
-            val rawBytes = Base64.decode(encrypted.trim(), Base64.DEFAULT)
-            String(cipher.doFinal(rawBytes), Charsets.UTF_8).trim()
-        }.getOrNull()?.takeIf { it.startsWith("http") }
-
-    private fun upgradeSaavnBitrate(url: String, kbps: Int): String {
-        val pattern = Regex("_(12|48|96|160|320)\\.(mp4|m4a|aac|mp3)(?=[?#]|$)", RegexOption.IGNORE_CASE)
-        val match = pattern.find(url) ?: return url
-        val candidate = url.replaceRange(match.range, "_$kbps.${match.groupValues[2]}")
-        val req =
-            Request.Builder()
-                .url(candidate)
-                .header("User-Agent", USER_AGENT)
-                .header("Range", "bytes=0-1")
-                .build()
-        val ok = runCatching { httpClient.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
-        return if (ok) candidate else url
-    }
 
     private fun encode(text: String): String =
         URLEncoder.encode(text, "UTF-8").replace("+", "%20")

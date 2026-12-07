@@ -85,7 +85,6 @@ import com.epsilonmusic.app.constants.CrossfadeDurationKey
 import com.epsilonmusic.app.constants.CrossfadeEnabledKey
 import com.epsilonmusic.app.constants.CrossfadeGaplessKey
 import com.epsilonmusic.app.constants.CrossmixLengthKey
-import com.epsilonmusic.app.constants.JioSaavnSourceEnabledKey
 import com.epsilonmusic.app.constants.MonochromeSourceEnabledKey
 import com.epsilonmusic.app.constants.DisableLoadMoreWhenRepeatAllKey
 import android.os.Handler
@@ -3974,7 +3973,7 @@ class MusicService :
                 }
             }.getOrElse { throwable ->
                 // If YouTube Music failed to resolve a stream, fall back to the enabled
-                // built-in extra sources (Monochrome / JioSaavn) before giving up.
+                // built-in extra source (Monochrome) before giving up.
                 val extra = runBlocking(Dispatchers.IO) {
                     val dbSong = database.song(mediaId).firstOrNull()
                     val knownArtist = dbSong?.artists?.joinToString { it.name }?.replace(" - Topic", "")
@@ -3983,7 +3982,6 @@ class MusicService :
                         title = knownTitle.orEmpty(),
                         artist = knownArtist.orEmpty(),
                         enableMonochrome = dataStore.get(MonochromeSourceEnabledKey, false),
-                        enableJioSaavn = dataStore.get(JioSaavnSourceEnabledKey, false),
                     )
                 }
                 if (extra != null) {

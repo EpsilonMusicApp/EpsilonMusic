@@ -54,7 +54,6 @@ import com.epsilonmusic.app.constants.CrossfadeGaplessKey
 import com.epsilonmusic.app.constants.CrossmixLengthKey
 import com.epsilonmusic.app.constants.CrossmixStuntsKey
 import com.epsilonmusic.app.constants.CrossmixStyleKey
-import com.epsilonmusic.app.constants.JioSaavnSourceEnabledKey
 import com.epsilonmusic.app.constants.MonochromeSourceEnabledKey
 import com.epsilonmusic.app.playback.smart.CrossmixLength
 import com.epsilonmusic.app.playback.smart.CrossmixStyle
@@ -156,10 +155,6 @@ highlightKey: String? = null) {
         runCatching { CrossmixStyle.valueOf(crossmixStyleName) }.getOrDefault(CrossmixStyle.AUTO)
     val crossmixLength =
         runCatching { CrossmixLength.valueOf(crossmixLengthName) }.getOrDefault(CrossmixLength.MEDIUM)
-    val (jioSaavnSourceEnabled, onJioSaavnSourceEnabledChange) = rememberPreference(
-        JioSaavnSourceEnabledKey,
-        defaultValue = false
-    )
     val (monochromeSourceEnabled, onMonochromeSourceEnabledChange) = rememberPreference(
         MonochromeSourceEnabledKey,
         defaultValue = false
@@ -614,29 +609,6 @@ highlightKey: String? = null) {
                         )
                     },
                     onClick = { onMonochromeSourceEnabledChange(!monochromeSourceEnabled) }
-                ))
-
-                add(Material3SettingsItem(
-    isHighlighted = (highlightKey == stringResource(R.string.jiosaavn_source)),
-                    icon = painterResource(R.drawable.music_note),
-                    title = { Text(stringResource(R.string.jiosaavn_source)) },
-                    description = { Text(stringResource(R.string.jiosaavn_source_desc)) },
-                    trailingContent = {
-                        Switch(
-                            checked = jioSaavnSourceEnabled,
-                            onCheckedChange = onJioSaavnSourceEnabledChange,
-                            thumbContent = {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (jioSaavnSourceEnabled) R.drawable.check else R.drawable.close
-                                    ),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize)
-                                )
-                            }
-                        )
-                    },
-                    onClick = { onJioSaavnSourceEnabledChange(!jioSaavnSourceEnabled) }
                 ))
 
                 add(Material3SettingsItem(

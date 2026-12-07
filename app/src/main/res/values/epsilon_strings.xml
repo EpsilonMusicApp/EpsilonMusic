@@ -1036,8 +1036,6 @@
     <string name="download_quality_title">Download Quality</string>
     <string name="monochrome_source">Monochrome (Lossless FLAC)</string>
     <string name="monochrome_source_desc">Use Monochrome as a fallback audio source when YouTube Music fails, with lossless FLAC audio</string>
-    <string name="jiosaavn_source">JioSaavn (AAC 320 kbps)</string>
-    <string name="jiosaavn_source_desc">Use JioSaavn as a fallback audio source when YouTube Music fails, with AAC 320 kbps audio</string>
     <string name="enable_lossless_audio">Enable Lossless Audio</string>
     <string name="lossless_audio_warning">Lossless audio requires a fast connection. It may consume more data and battery. Continue?</string>
     <string name="audio_loudness_preset">Loudness Preset</string>
