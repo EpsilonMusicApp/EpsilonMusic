@@ -3,6 +3,7 @@
 package com.epsilonmusic.app.playback
 
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import com.epsilonmusic.app.utils.PlaybackLogManager
@@ -28,7 +29,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -175,7 +178,8 @@ class PlayerConnection(
     
     private val sponsorBlockRepository = SponsorBlockRepository()
     private var sponsorBlockJob: Job? = null
-    private val sponsorBlockSegments = MutableStateFlow<List<SponsorBlockSegment>>(emptyList())
+    private val sponsorBlockSegments =
+        MutableStateFlow(TrackSponsorBlockSegments(videoId = null, segments = emptyList()))
 
     init {
         try {
@@ -378,7 +382,7 @@ class PlayerConnection(
                 castHandler.skipToNext()
                 return
             }
-            player.seekToNext()
+            service.runWithSkipFade(towardNext = true) { player.seekToNext() }
             if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                 player.prepare()
             }
@@ -400,8 +404,9 @@ class PlayerConnection(
                 return
             }
 
-            
-            
+            // A Next still fading out happens first, so it can't run after this and undo it.
+            service.settlePendingSkip()
+
             if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) {
                 player.seekTo(0)
                 if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
@@ -410,8 +415,7 @@ class PlayerConnection(
                 player.playWhenReady = true
                 onRestartSong?.invoke()
             } else {
-                
-                player.seekToPreviousMediaItem()
+                fadeToPreviousItem()
                 if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                     player.prepare()
                 }
@@ -423,6 +427,27 @@ class PlayerConnection(
         }
     }
 
+    /**
+     * Fades to the previous song, picked now: the song ending on its own or the queue being
+     * edited during the short fade-out must not change where Previous lands.
+     */
+    private fun fadeToPreviousItem() {
+        val target = player.previousMediaItemIndex
+        if (target == C.INDEX_UNSET || target == player.currentMediaItemIndex) {
+            service.runWithSkipFade(towardNext = false) { player.seekToPreviousMediaItem() }
+            return
+        }
+        val targetUid = player.windowUidAt(target)
+        service.runWithSkipFade(towardNext = false) {
+            val index = player.queueIndexOf(targetUid, target)
+            when {
+                index != C.INDEX_UNSET -> player.seekToDefaultPosition(index)
+                // That song was removed meanwhile: go to whatever is before the current song now.
+                player.hasPreviousMediaItem() -> player.seekToPreviousMediaItem()
+            }
+        }
+    }
+
     fun skipToPreviousItem() {
         try {
             val castHandler = service.castConnectionHandler
@@ -430,8 +455,9 @@ class PlayerConnection(
                 castHandler.skipToPrevious()
                 return
             }
+            service.settlePendingSkip()
             if (!player.hasPreviousMediaItem()) return
-            player.seekToPreviousMediaItem()
+            fadeToPreviousItem()
             if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) {
                 player.prepare()
             }
@@ -458,6 +484,11 @@ class PlayerConnection(
         mediaItem: MediaItem?,
         reason: Int,
     ) {
+        sponsorBlockSegments.value =
+            resolveSponsorBlockSegmentsForTransition(
+                sponsorBlockSegments.value,
+                mediaItem?.mediaId ?: player.currentMediaItem?.mediaId,
+            )
         mediaMetadata.value = mediaItem?.metadata
         currentMediaItemIndex.value = player.currentMediaItemIndex
         currentWindowIndex.value = player.getCurrentQueueIndex()
@@ -519,12 +550,15 @@ class PlayerConnection(
             launch {
                 combine(mediaMetadata, sponsorBlockEnabledFlow) { metadata, enabled ->
                     Pair(metadata, enabled)
-                }.collect { (metadata, enabled) ->
+                }.distinctUntilChanged { old, new ->
+                    old.first?.id == new.first?.id && old.second == new.second
+                }.collectLatest { (metadata, enabled) ->
+                    sponsorBlockSegments.value =
+                        TrackSponsorBlockSegments(videoId = null, segments = emptyList())
                     if (enabled && metadata != null) {
                         val videoId = metadata.id
-                        sponsorBlockSegments.value = sponsorBlockRepository.getSkipSegments(videoId)
-                    } else {
-                        sponsorBlockSegments.value = emptyList()
+                        val fetched = sponsorBlockRepository.getSkipSegments(videoId)
+                        sponsorBlockSegments.value = TrackSponsorBlockSegments(videoId, fetched)
                     }
                 }
             }
@@ -533,15 +567,16 @@ class PlayerConnection(
                 while (true) {
                     if (player.isPlaying) {
                         val currentSegments = sponsorBlockSegments.value
-                        if (currentSegments.isNotEmpty()) {
-                            val currentPosSec = player.currentPosition / 1000f
-                            for (segment in currentSegments) {
-                                if (currentPosSec >= segment.segment[0] && currentPosSec < segment.segment[1]) {
-                                    Timber.d("SponsorBlock: skipping segment ${segment.category} from ${segment.segment[0]} to ${segment.segment[1]}")
-                                    player.seekTo((segment.segment[1] * 1000).toLong())
-                                    break
-                                }
-                            }
+                        val currentMediaId = player.currentMediaItem?.mediaId
+                        val targetMs =
+                            findSponsorBlockSkipTargetMs(
+                                trackSegments = currentSegments,
+                                currentMediaId = currentMediaId,
+                                currentPositionMs = player.currentPosition,
+                            )
+                        if (targetMs != null) {
+                            Timber.d("SponsorBlock: seeking to ${targetMs}ms for $currentMediaId")
+                            player.seekTo(targetMs)
                         }
                     }
                     delay(500)
@@ -560,4 +595,39 @@ class PlayerConnection(
             Timber.tag(TAG).e(e, "Error during PlayerConnection disposal")
         }
     }
+}
+
+internal data class TrackSponsorBlockSegments(
+    val videoId: String?,
+    val segments: List<SponsorBlockSegment>,
+)
+
+internal fun resolveSponsorBlockSegmentsForTransition(
+    current: TrackSponsorBlockSegments,
+    nextMediaId: String?,
+): TrackSponsorBlockSegments =
+    if (nextMediaId != null && current.videoId == nextMediaId) {
+        current
+    } else {
+        TrackSponsorBlockSegments(videoId = null, segments = emptyList())
+    }
+
+internal fun findSponsorBlockSkipTargetMs(
+    trackSegments: TrackSponsorBlockSegments,
+    currentMediaId: String?,
+    currentPositionMs: Long,
+): Long? {
+    val segmentVideoId = trackSegments.videoId ?: return null
+    if (segmentVideoId != currentMediaId || trackSegments.segments.isEmpty()) return null
+    val currentPosSec = currentPositionMs / 1000f
+    for (segment in trackSegments.segments) {
+        if (
+            segment.segment.size >= 2 &&
+                currentPosSec >= segment.segment[0] &&
+                currentPosSec < segment.segment[1]
+        ) {
+            return (segment.segment[1] * 1000).toLong()
+        }
+    }
+    return null
 }

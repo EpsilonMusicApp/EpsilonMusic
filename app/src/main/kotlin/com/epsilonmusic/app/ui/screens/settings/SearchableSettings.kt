@@ -108,6 +108,7 @@ fun getAllSearchableSettings(): List<SearchableSetting> {
             SearchableSetting(stringResource(R.string.crossfade_beta_title), null, "Player and audio", "settings/player"),
             SearchableSetting(stringResource(R.string.crossfade_duration), null, "Player and audio", "settings/player"),
             SearchableSetting(stringResource(R.string.crossfade_gapless), stringResource(R.string.crossfade_gapless_desc), "Player and audio", "settings/player"),
+            SearchableSetting(stringResource(R.string.crossfade_manual_skip), stringResource(R.string.crossfade_manual_skip_desc), "Player and audio", "settings/player"),
             SearchableSetting(stringResource(R.string.dark_theme_follow_system), null, "Appearance", "settings/appearance"),
             SearchableSetting(stringResource(R.string.default_), null, "Appearance", "settings/appearance"),
             SearchableSetting(stringResource(R.string.default_lib_chips), null, "Appearance", "settings/appearance"),

@@ -123,6 +123,7 @@ import com.epsilonmusic.app.LocalDatabase
 import com.epsilonmusic.app.LocalListenTogetherManager
 import com.epsilonmusic.app.LocalPlayerConnection
 import com.epsilonmusic.app.R
+import com.epsilonmusic.app.api.KiloPreset
 import com.epsilonmusic.app.constants.DarkModeKey
 import com.epsilonmusic.app.constants.LyricsAnimationStyle
 import com.epsilonmusic.app.constants.LyricsAnimationStyleKey
@@ -507,7 +508,8 @@ fun Lyrics(
     LaunchedEffect(showLyrics, lines) {
         LyricsTranslationHelper.manualTrigger.collect {
             val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
-            if (showLyrics && lines.isNotEmpty() && effectiveApiKey.isNotBlank()) {
+            val hasRequiredKey = !KiloPreset.requiresApiKey(aiProvider) || effectiveApiKey.isNotBlank()
+            if (showLyrics && lines.isNotEmpty() && hasRequiredKey) {
                 LyricsTranslationHelper.translateLyrics(
                     lyrics = lines,
                     targetLanguage = translateLanguage,
@@ -524,7 +526,7 @@ fun Lyrics(
                     songId = currentSong?.id ?: "",
                     database = database
                 )
-            } else if (effectiveApiKey.isBlank()) {
+            } else if (!hasRequiredKey) {
                 Toast.makeText(context, context.getString(R.string.ai_api_key_required), Toast.LENGTH_SHORT).show()
             }
         }

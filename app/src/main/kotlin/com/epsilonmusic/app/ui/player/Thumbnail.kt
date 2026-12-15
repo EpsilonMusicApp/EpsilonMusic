@@ -299,11 +299,16 @@ fun Thumbnail(
     val thumbnailLazyGridState = rememberLazyGridState()
     
     
+    // The queue is a key too: songs added after the current one (autoplay, "Play next"), moved
+    // or removed must update the swipeable neighbours, or there is no next song to swipe to
+    // until the current song changes.
+    val queueWindows by playerConnection.queueWindows.collectAsState()
     val mediaItemsData = remember(
         playerConnection.currentWindowIndex.collectAsState().value,
         playerConnection.shuffleModeEnabled.collectAsState().value,
         swipeThumbnail,
-        mediaMetadata
+        mediaMetadata,
+        queueWindows
     ) {
         getMediaItems(playerConnection.player, swipeThumbnail)
     }

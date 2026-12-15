@@ -5,6 +5,7 @@ import com.epsilonmusic.app.lyrics.R
 
 import android.content.Context
 import com.epsilonmusic.app.api.DeepLService
+import com.epsilonmusic.app.api.KiloPreset
 import com.epsilonmusic.app.api.MistralService
 import com.epsilonmusic.app.api.OpenRouterService
 import com.epsilonmusic.app.api.OpenRouterStreamingService
@@ -232,11 +233,18 @@ object LyricsTranslationHelper {
         translationJob = scope.launch(Dispatchers.IO) {
             try {
                 
+                val isKilo = provider == KiloPreset.NAME
                 val effectiveApiKey = if (provider == "DeepL") deeplApiKey else apiKey
-                if (effectiveApiKey.isBlank()) {
+                if (!isKilo && effectiveApiKey.isBlank()) {
                     _status.value = TranslationStatus.Error(context.getString(com.epsilonmusic.app.lyrics.R.string.ai_error_api_key_required))
                     return@launch
                 }
+
+                val resolvedApiKey = if (isKilo) "" else apiKey
+                val resolvedBaseUrl =
+                    if (isKilo) baseUrl.ifBlank { KiloPreset.CHAT_COMPLETIONS_URL } else baseUrl
+                val resolvedModel =
+                    if (isKilo) model.ifBlank { KiloPreset.DEFAULT_MODEL } else model
 
                 if (lyrics.isEmpty()) {
                     _status.value = TranslationStatus.Error(context.getString(com.epsilonmusic.app.lyrics.R.string.ai_error_no_lyrics))
@@ -350,9 +358,9 @@ object LyricsTranslationHelper {
                     OpenRouterStreamingService.streamTranslation(
                         text = fullText,
                         targetLanguage = fullLanguageName,
-                        apiKey = apiKey,
-                        baseUrl = baseUrl,
-                        model = model,
+                        apiKey = resolvedApiKey,
+                        baseUrl = resolvedBaseUrl,
+                        model = resolvedModel,
                         mode = mode,
                     ).collect { chunk ->
                         Timber.v("Received streaming chunk: $chunk")
@@ -397,9 +405,9 @@ object LyricsTranslationHelper {
                     OpenRouterService.translate(
                         text = fullText,
                         targetLanguage = fullLanguageName,
-                        apiKey = apiKey,
-                        baseUrl = baseUrl,
-                        model = model,
+                        apiKey = resolvedApiKey,
+                        baseUrl = resolvedBaseUrl,
+                        model = resolvedModel,
                         mode = mode,
                         onLog = { logMsg ->
                             val currentStatus = _status.value

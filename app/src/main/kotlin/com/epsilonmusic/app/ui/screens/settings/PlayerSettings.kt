@@ -43,6 +43,7 @@ import com.epsilonmusic.app.constants.AudioQuality
 import com.epsilonmusic.app.constants.AudioQualityKey
 import com.epsilonmusic.app.constants.AudioQualityWifiKey
 import com.epsilonmusic.app.constants.AudioQualityCellularKey
+import com.epsilonmusic.app.constants.ShowBestPartKey
 import com.epsilonmusic.app.constants.ShowSeekButtonsKey
 import com.epsilonmusic.app.constants.AutoDownloadOnLikeKey
 import com.epsilonmusic.app.constants.DownloadWithMetadataKey
@@ -51,6 +52,7 @@ import com.epsilonmusic.app.constants.AutomixDebugOverlayKey
 import com.epsilonmusic.app.constants.CrossfadeDurationKey
 import com.epsilonmusic.app.constants.CrossfadeEnabledKey
 import com.epsilonmusic.app.constants.CrossfadeGaplessKey
+import com.epsilonmusic.app.constants.CrossfadeManualSkipKey
 import com.epsilonmusic.app.constants.CrossmixLengthKey
 import com.epsilonmusic.app.constants.CrossmixStuntsKey
 import com.epsilonmusic.app.constants.CrossmixStyleKey
@@ -137,6 +139,14 @@ highlightKey: String? = null) {
     )
     val (crossfadeGapless, onCrossfadeGaplessChange) = rememberPreference(
         CrossfadeGaplessKey,
+        defaultValue = true
+    )
+    val (crossfadeManualSkip, onCrossfadeManualSkipChange) = rememberPreference(
+        CrossfadeManualSkipKey,
+        defaultValue = false
+    )
+    val (showBestPart, onShowBestPartChange) = rememberPreference(
+        ShowBestPartKey,
         defaultValue = true
     )
     val (crossmixStyleName, onCrossmixStyleChange) = rememberPreference(
@@ -797,6 +807,66 @@ highlightKey: String? = null) {
                         ))
                     }
                 }
+                // Shown (disabled) even with crossfade off so its settings-search result has a
+                // row to land on.
+                add(Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.crossfade_manual_skip)),
+                    icon = painterResource(R.drawable.skip_next),
+                    title = { Text(stringResource(R.string.crossfade_manual_skip)) },
+                    description = {
+                        Text(
+                            stringResource(
+                                if (crossfadeEnabled) R.string.crossfade_manual_skip_desc
+                                else R.string.crossfade_manual_skip_requires_crossfade
+                            )
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = crossfadeEnabled && crossfadeManualSkip,
+                            onCheckedChange = onCrossfadeManualSkipChange,
+                            enabled = crossfadeEnabled,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (crossfadeEnabled && crossfadeManualSkip) {
+                                            R.drawable.check
+                                        } else {
+                                            R.drawable.close
+                                        }
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = {
+                        if (crossfadeEnabled) onCrossfadeManualSkipChange(!crossfadeManualSkip)
+                    }
+                ))
+                add(Material3SettingsItem(
+                    isHighlighted = (highlightKey == stringResource(R.string.show_best_part)),
+                    icon = painterResource(R.drawable.music_note),
+                    title = { Text(stringResource(R.string.show_best_part)) },
+                    description = { Text(stringResource(R.string.show_best_part_subtitle)) },
+                    trailingContent = {
+                        Switch(
+                            checked = showBestPart,
+                            onCheckedChange = onShowBestPartChange,
+                            thumbContent = {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (showBestPart) R.drawable.check else R.drawable.close
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                                )
+                            }
+                        )
+                    },
+                    onClick = { onShowBestPartChange(!showBestPart) }
+                ))
                 add(Material3SettingsItem(
     isHighlighted = (highlightKey == stringResource(R.string.history_duration)),
                     icon = painterResource(R.drawable.history),

@@ -307,6 +307,7 @@ dependencies {
     implementation(libs.androidx.browser)
 
     implementation(libs.appcompat)
+    implementation(libs.webkit)
 
     implementation(libs.coil)
     implementation(libs.coil.network.okhttp)

@@ -42,6 +42,7 @@ import androidx.navigation.NavController
 import com.epsilonmusic.app.LocalPlayerAwareWindowInsets
 import com.epsilonmusic.app.R
 import com.epsilonmusic.app.api.AimlApiPreset
+import com.epsilonmusic.app.api.KiloPreset
 import com.epsilonmusic.app.constants.AiProviderKey
 import com.epsilonmusic.app.constants.DeeplApiKey
 import com.epsilonmusic.app.constants.DeeplFormalityKey
@@ -90,6 +91,7 @@ highlightKey: String? = null) {
     var testDialogMessage by rememberSaveable { mutableStateOf("") }
 
     val aiProviders = mapOf(
+        KiloPreset.NAME to KiloPreset.CHAT_COMPLETIONS_URL,
         "OpenRouter" to "https://openrouter.ai/api/v1/chat/completions",
         "OpenAI" to "https://api.openai.com/v1/chat/completions",
         AimlApiPreset.NAME to AimlApiPreset.CHAT_COMPLETIONS_URL,
@@ -106,6 +108,7 @@ highlightKey: String? = null) {
     )
 
     val providerHelpText = mapOf(
+        KiloPreset.NAME to stringResource(R.string.ai_provider_kilo_help),
         "OpenRouter" to stringResource(R.string.ai_provider_openrouter_help),
         "OpenAI" to stringResource(R.string.ai_provider_openai_help),
         AimlApiPreset.NAME to stringResource(R.string.ai_provider_aimlapi_help),
@@ -122,6 +125,7 @@ highlightKey: String? = null) {
     )
 
     val modelsByProvider = mapOf(
+        KiloPreset.NAME to KiloPreset.MODELS,
         "OpenRouter" to listOf(
             "google/gemini-2.5-flash-lite",
             "google/gemini-2.5-flash",
@@ -293,7 +297,10 @@ highlightKey: String? = null) {
             title = stringResource(R.string.ai_provider),
             current = aiProvider,
             values = aiProviders.keys.toList(),
-            valueText = { it }
+            valueText = {
+                if (it == KiloPreset.NAME) "$it (${stringResource(R.string.ai_no_api_key_required)})"
+                else it
+            }
         )
     }
 
@@ -584,6 +591,29 @@ highlightKey: String? = null) {
                             onClick = { showDeeplFormalityDialog = true }
                         )
                     )
+                } else if (aiProvider == KiloPreset.NAME) {
+                    add(
+                        Material3SettingsItem(
+                            icon = painterResource(R.drawable.key),
+                            title = { Text(stringResource(R.string.ai_api_key)) },
+                            description = { Text(stringResource(R.string.ai_no_api_key_required)) }
+                        )
+                    )
+                    add(
+                            Material3SettingsItem(
+    isHighlighted = (highlightKey == stringResource(R.string.ai_model)),
+                                icon = painterResource(R.drawable.discover_tune),
+                                title = { Text(stringResource(R.string.ai_model)) },
+                                description = { Text(openRouterModel.ifBlank { stringResource(R.string.not_set) }) },
+                                onClick = {
+                                    if (aiProvider == "Custom" || commonModels.isEmpty()) {
+                                        showCustomModelInput = true
+                                    } else {
+                                        showModelDialog = true
+                                    }
+                                }
+                            )
+                        )
                 } else {
                     add(
                         Material3SettingsItem(
@@ -694,7 +724,7 @@ Material3SettingsItem(
                                           showTestDialog = true
                                         }
                                       } else {
-                                        if (openRouterApiKey.isBlank() && aiProvider != "Custom") {
+                                        if (openRouterApiKey.isBlank() && aiProvider != "Custom" && KiloPreset.requiresApiKey(aiProvider)) {
                                           isTesting = false
                                           testIsSuccess = false
                                           testStatusMessage = "API Key missing"
@@ -713,7 +743,7 @@ Material3SettingsItem(
                                         val res =
                                           OpenRouterService.testConnection(
                                             baseUrl = targetUrl,
-                                            apiKey = openRouterApiKey,
+                                            apiKey = if (aiProvider == KiloPreset.NAME) "" else openRouterApiKey,
                                             model = openRouterModel
                                           )
                                         isTesting = false
