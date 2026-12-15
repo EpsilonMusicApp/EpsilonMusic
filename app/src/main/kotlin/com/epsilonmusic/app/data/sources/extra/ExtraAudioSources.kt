@@ -1,5 +1,6 @@
 package com.epsilonmusic.app.data.sources.extra
 
+import com.epsilonmusic.app.extensions.TrackMatcher
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -77,12 +79,14 @@ object ExtraAudioSources {
     suspend fun resolveAsAddonStream(
         title: String?,
         artist: String?,
+        durationMs: Long? = null,
         enableMonochrome: Boolean,
     ): AddonStreamResponse? {
         val result =
             resolveStream(
                 title = title.orEmpty(),
                 artist = artist.orEmpty(),
+                durationMs = durationMs,
                 enableMonochrome = enableMonochrome,
             ) ?: return null
         val isFlac = result.codec.equals("FLAC", ignoreCase = true)
@@ -99,46 +103,46 @@ object ExtraAudioSources {
     suspend fun resolveStream(
         title: String,
         artist: String,
+        durationMs: Long? = null,
         enableMonochrome: Boolean,
     ): ExtraStreamResult? =
         withContext(Dispatchers.IO) {
-            val query = listOf(title.trim(), artist.trim()).filter { it.isNotEmpty() }.joinToString(" ")
-            if (query.isBlank()) return@withContext null
+            if (title.isBlank() || artist.isBlank()) return@withContext null
+            val queries = TrackMatcher.buildSearchQueries(title, artist)
+            if (queries.isEmpty()) return@withContext null
 
             if (enableMonochrome) {
-                resolveMonochrome(query)?.let { return@withContext it }
+                resolveMonochrome(queries, durationMs)?.let { return@withContext it }
             }
             null
         }
 
-    private fun resolveMonochrome(query: String): ExtraStreamResult? =
+    private fun resolveMonochrome(
+        queries: List<Triple<String, String, String>>,
+        durationMs: Long?,
+    ): ExtraStreamResult? =
         runCatching {
-            val url = "$MONOCHROME_SERVER/search/tracks?q=${encode(query)}&limit=5"
-            val req =
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", USER_AGENT)
-                    .build()
-            val body =
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    resp.body?.string()
-                } ?: return@runCatching null
+            var matchedId: String? = null
+            for ((query, wantTitle, wantArtist) in queries) {
+                val url = "$MONOCHROME_SERVER/search/tracks?q=${encode(query)}&limit=5"
+                val req =
+                    Request.Builder()
+                        .url(url)
+                        .header("Accept", "application/json")
+                        .header("User-Agent", USER_AGENT)
+                        .build()
+                val body =
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) null else resp.body?.string()
+                    } ?: continue
 
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching null
-            val tracks = root["tracks"] as? JsonArray ?: return@runCatching null
-            val first =
-                tracks.firstNotNullOfOrNull { element ->
-                    val obj = element as? JsonObject ?: return@firstNotNullOfOrNull null
-                    if ((obj["playable"] as? JsonPrimitive)?.booleanOrNull == false) {
-                        return@firstNotNullOfOrNull null
-                    }
-                    (obj["trackId"] as? JsonPrimitive)?.contentOrNull
-                        ?: (obj["id"] as? JsonPrimitive)?.contentOrNull
-                } ?: return@runCatching null
+                val candidates = parseMonochromeCandidates(body)
+                matchedId = TrackMatcher.selectBestMatch(candidates, wantTitle, wantArtist, durationMs)
+                if (matchedId != null) break
+            }
+            val trackId = matchedId ?: return@runCatching null
 
-            val streamUrl = "$MONOCHROME_SERVER/track/$first"
+            val streamUrl = "$MONOCHROME_SERVER/track/$trackId"
             val headReq =
                 Request.Builder()
                     .url(streamUrl)
@@ -155,6 +159,54 @@ object ExtraAudioSources {
                 codec = "FLAC",
             )
         }.getOrNull()
+
+    internal fun parseMonochromeCandidates(body: String): List<TrackMatcher.MatchCandidate<String>> {
+        val root =
+            runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+                ?: return emptyList()
+        val tracks = root["tracks"] as? JsonArray ?: return emptyList()
+        return tracks.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            if ((obj["playable"] as? JsonPrimitive)?.booleanOrNull == false) {
+                return@mapNotNull null
+            }
+            val id =
+                (obj["trackId"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["id"] as? JsonPrimitive)?.contentOrNull
+                    ?: return@mapNotNull null
+            val trackTitle =
+                (obj["title"] as? JsonPrimitive)?.contentOrNull
+                    ?: (obj["name"] as? JsonPrimitive)?.contentOrNull
+                    ?: return@mapNotNull null
+            val trackArtist = extractMonochromeArtist(obj)
+            // tracks.monochrome.st reports duration in milliseconds.
+            val durSec = (obj["duration"] as? JsonPrimitive)?.longOrNull?.let { (it / 1000L).toInt() }
+            TrackMatcher.MatchCandidate(id, trackTitle, trackArtist, durSec)
+        }
+    }
+
+    private fun extractMonochromeArtist(obj: JsonObject): String {
+        (obj["artist"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return it }
+        (obj["artist"] as? JsonObject)?.let { artistObj ->
+            (artistObj["name"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                return it
+            }
+        }
+        for (key in listOf("artistNames", "artists")) {
+            (obj[key] as? JsonArray)?.let { arr ->
+                val names =
+                    arr.mapNotNull { el ->
+                        when (el) {
+                            is JsonPrimitive -> el.contentOrNull
+                            is JsonObject -> (el["name"] as? JsonPrimitive)?.contentOrNull
+                            else -> null
+                        }?.takeIf { it.isNotBlank() }
+                    }
+                if (names.isNotEmpty()) return names.joinToString(", ")
+            }
+        }
+        return ""
+    }
 
     private fun encode(text: String): String =
         URLEncoder.encode(text, "UTF-8").replace("+", "%20")

@@ -312,6 +312,9 @@
     <string name="crossfade_duration">Crossfade duration</string>
     <string name="crossfade_gapless">Disable for gapless albums</string>
     <string name="crossfade_gapless_desc">Don\'t crossfade if the album is gapless</string>
+    <string name="crossfade_manual_skip">Smooth transition on manual skip</string>
+    <string name="crossfade_manual_skip_desc">Quickly fade out and in when you press Next or Previous or pick another song, instead of cutting off abruptly</string>
+    <string name="crossfade_manual_skip_requires_crossfade">Turn on Crossfade above to use this</string>
     <string name="automix">Automix (Beta)</string>
     <string name="automixing">Automixing</string>
     <string name="crossmix_style">Transition style</string>
@@ -749,6 +752,12 @@
     <string name="ai_error_translation_failed">Translation failed</string>
     <string name="ai_provider_help">Get API Keys</string>
     <string name="ai_provider_openrouter_help">Visit openrouter.ai for free and paid models</string>
+    <string name="ai_provider_kilo_help">Free lyrics translation via Kilo — no API key required</string>
+    <string name="ai_no_api_key_required">No API key required (Free)</string>
+    <string name="best_part">Best Part</string>
+    <string name="best_part_description">Jump to the best part of the song</string>
+    <string name="show_best_part">Best part button</string>
+    <string name="show_best_part_subtitle">A button in the player that jumps to the most replayed part of the song</string>
     <string name="ai_provider_mistral_help">Visit console.mistral.ai/api-keys</string>
     <string name="ai_provider_openai_help">Visit platform.openai.com/api-keys</string>
     <string name="ai_provider_aimlapi_help">Visit aimlapi.com/app/keys for API keys</string>

@@ -76,9 +76,8 @@ fun BottomSheet(
             .fillMaxSize()
             
             .graphicsLayer {
-                val y = (state.expandedBound - state.value)
-                    .toPx()
-                    .coerceAtLeast(0f)
+                val heightPx = if (size.height > 0f) size.height else state.expandedBound.toPx()
+                val y = (heightPx - state.value.toPx()).coerceAtLeast(0f)
                 translationY = y
             }
             .pointerInput(state, isExpandable) {
@@ -147,20 +146,23 @@ class BottomSheetState(
     private val coroutineScope: CoroutineScope,
     private val animatable: Animatable<Dp, AnimationVector1D>,
     private val onAnchorChanged: (Int) -> Unit,
+    initialDismissedBound: Dp,
+    initialExpandedBound: Dp,
     initialCollapsedBound: Dp,
 ) : DraggableState by draggableState {
+    var dismissedBound: Dp by mutableStateOf(initialDismissedBound)
+        internal set
+
+    var expandedBound: Dp by mutableStateOf(initialExpandedBound)
+        internal set
+
     var collapsedBound: Dp by mutableStateOf(initialCollapsedBound)
         internal set
-    val dismissedBound: Dp
-        get() = animatable.lowerBound!!
-
-    val expandedBound: Dp
-        get() = animatable.upperBound!!
 
     val value by animatable.asState()
 
     val isDismissed by derivedStateOf {
-        value == animatable.lowerBound!!
+        value == dismissedBound
     }
 
     val isCollapsed by derivedStateOf {
@@ -168,11 +170,12 @@ class BottomSheetState(
     }
 
     val isExpanded by derivedStateOf {
-        value == animatable.upperBound
+        value == expandedBound
     }
 
     val progress by derivedStateOf {
-        1f - (animatable.upperBound!! - animatable.value) / (animatable.upperBound!! - collapsedBound)
+        val range = expandedBound - collapsedBound
+        if (range <= 0.dp) 0f else 1f - (expandedBound - animatable.value) / range
     }
 
     fun collapse(animationSpec: AnimationSpec<Dp>) {
@@ -342,6 +345,8 @@ fun rememberBottomSheetState(
                 onAnchorChanged = { previousAnchor = it },
                 coroutineScope = coroutineScope,
                 animatable = animatable,
+                initialDismissedBound = dismissedBound,
+                initialExpandedBound = expandedBound,
                 initialCollapsedBound = collapsedBound,
             )
         }
@@ -349,20 +354,28 @@ fun rememberBottomSheetState(
     // The state object must survive bound changes (e.g. the navbar collapsing on the first
     // frame) instead of being recreated: recreating it mid-animation crashed on a null bound.
     var hasInitializedBounds by remember { mutableStateOf(false) }
+    var lastExpandedBound by remember { mutableStateOf(expandedBound) }
 
     LaunchedEffect(dismissedBound, expandedBound, collapsedBound) {
+        val lowerBound = dismissedBound.coerceAtMost(expandedBound)
+        val expandedBoundChanged = lastExpandedBound != expandedBound
+        lastExpandedBound = expandedBound
+
+        state.dismissedBound = lowerBound
+        state.expandedBound = expandedBound
         state.collapsedBound = collapsedBound
+
         val targetValue =
             when (previousAnchor) {
                 expandedAnchor -> expandedBound
                 collapsedAnchor -> collapsedBound
                 dismissedAnchor -> dismissedBound
                 else -> error("Unknown BottomSheet anchor")
-            }
-        animatable.updateBounds(dismissedBound.coerceAtMost(expandedBound), expandedBound)
+            }.coerceIn(lowerBound, expandedBound)
+        animatable.updateBounds(lowerBound, expandedBound)
         // First launch snaps instead of animating: the sheet no longer grows its height
         // on cold start.
-        if (!hasInitializedBounds) {
+        if (!hasInitializedBounds || expandedBoundChanged) {
             hasInitializedBounds = true
             animatable.snapTo(targetValue)
         } else {
