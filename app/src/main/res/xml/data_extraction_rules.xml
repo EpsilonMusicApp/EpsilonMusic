@@ -1,8 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
         <exclude
@@ -11,6 +7,11 @@
         <exclude
             domain="file"
             path="./download" />
+        <!-- DataStore holds settings, user-entered API keys and login
+             sessions; never include it in backups. -->
+        <exclude
+            domain="file"
+            path="datastore/" />
         <exclude
             domain="database"
             path="exoplayer_internal.db" />
@@ -31,6 +32,9 @@
         <exclude
             domain="file"
             path="./download" />
+        <exclude
+            domain="file"
+            path="datastore/" />
         <exclude
             domain="database"
             path="exoplayer_internal.db" />
